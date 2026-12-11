@@ -128,6 +128,30 @@ async fn write_error(
     }
 }
 
+/// Encode a handler result. On failure, report it through `on_fail` and answer
+/// the request with an Internal error (-32603) so the client is not left waiting.
+async fn encode_result<T: serde::Serialize>(
+    transport: &mut impl RequestTransport,
+    id: &Value,
+    result: T,
+    on_fail: impl FnOnce(&serde_json::Error),
+) -> Option<Value> {
+    match serde_json::to_value(result) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            on_fail(&e);
+            write_error(
+                transport,
+                id,
+                -32603,
+                "Internal error: failed to encode the response".to_string(),
+            )
+            .await;
+            None
+        }
+    }
+}
+
 /// Process a single JSON-RPC request
 async fn process_request(
     server: &McpServer,
@@ -168,16 +192,14 @@ async fn process_request(
             match serde_json::from_value::<InitializeParams>(request.params.unwrap_or(Value::Null))
             {
                 Ok(params) => match server.handle_initialize(params).await {
-                    Ok(result) => match serde_json::to_value(result) {
-                        Ok(v) => {
-                            report(McpEvent::Initialized);
-                            Some(v)
-                        }
-                        Err(e) => {
-                            report(McpEvent::InitializeResultEncodeFailed { error: &e });
-                            None
-                        }
-                    },
+                    Ok(result) => {
+                        encode_result(transport, &request_id, result, |e| {
+                            report(McpEvent::InitializeResultEncodeFailed { error: e })
+                        })
+                        .await
+                        // Still reported before the write; the next commit moves it.
+                        .inspect(|_| report(McpEvent::Initialized))
+                    }
                     Err(e) => {
                         report(McpEvent::InitializeFailed { error: &e });
                         write_error(transport, &request_id, e.error_code(), e.message()).await;
@@ -200,13 +222,12 @@ async fn process_request(
         "tools/list" => {
             debug!("🔧 Handling tools/list request");
             match server.handle_tools_list().await {
-                Ok(result) => match serde_json::to_value(result) {
-                    Ok(v) => Some(v),
-                    Err(e) => {
-                        report(McpEvent::ToolsListEncodeFailed { error: &e });
-                        None
-                    }
-                },
+                Ok(result) => {
+                    encode_result(transport, &request_id, result, |e| {
+                        report(McpEvent::ToolsListEncodeFailed { error: e })
+                    })
+                    .await
+                }
                 Err(e) => {
                     report(McpEvent::ToolsListFailed { error: &e });
                     write_error(transport, &request_id, e.error_code(), e.message()).await;
@@ -218,13 +239,12 @@ async fn process_request(
             debug!("🛠️  Handling tools/call request");
             match serde_json::from_value::<ToolCallParams>(request.params.unwrap_or(Value::Null)) {
                 Ok(params) => match server.handle_tools_call(params).await {
-                    Ok(result) => match serde_json::to_value(result) {
-                        Ok(v) => Some(v),
-                        Err(e) => {
-                            report(McpEvent::ToolCallEncodeFailed { error: &e });
-                            None
-                        }
-                    },
+                    Ok(result) => {
+                        encode_result(transport, &request_id, result, |e| {
+                            report(McpEvent::ToolCallEncodeFailed { error: e })
+                        })
+                        .await
+                    }
                     Err(e) => {
                         report(McpEvent::ToolCallFailed { error: &e });
                         write_error(transport, &request_id, e.error_code(), e.message()).await;
@@ -247,13 +267,12 @@ async fn process_request(
         "resources/list" => {
             debug!("📋 Handling resources/list request");
             match server.handle_resources_list().await {
-                Ok(result) => match serde_json::to_value(result) {
-                    Ok(v) => Some(v),
-                    Err(e) => {
-                        report(McpEvent::ResourcesListEncodeFailed { error: &e });
-                        None
-                    }
-                },
+                Ok(result) => {
+                    encode_result(transport, &request_id, result, |e| {
+                        report(McpEvent::ResourcesListEncodeFailed { error: e })
+                    })
+                    .await
+                }
                 Err(e) => {
                     report(McpEvent::ResourcesListFailed { error: &e });
                     write_error(transport, &request_id, e.error_code(), e.message()).await;
@@ -267,13 +286,12 @@ async fn process_request(
                 request.params.unwrap_or(Value::Null),
             ) {
                 Ok(params) => match server.handle_resources_read(params).await {
-                    Ok(result) => match serde_json::to_value(result) {
-                        Ok(v) => Some(v),
-                        Err(e) => {
-                            report(McpEvent::ResourceReadEncodeFailed { error: &e });
-                            None
-                        }
-                    },
+                    Ok(result) => {
+                        encode_result(transport, &request_id, result, |e| {
+                            report(McpEvent::ResourceReadEncodeFailed { error: e })
+                        })
+                        .await
+                    }
                     Err(e) => {
                         report(McpEvent::ResourceReadFailed { error: &e });
                         write_error(transport, &request_id, e.error_code(), e.message()).await;
@@ -306,13 +324,12 @@ async fn process_request(
         "prompts/list" => {
             debug!("📋 Handling prompts/list request");
             match server.handle_prompts_list().await {
-                Ok(result) => match serde_json::to_value(result) {
-                    Ok(v) => Some(v),
-                    Err(e) => {
-                        report(McpEvent::PromptsListEncodeFailed { error: &e });
-                        None
-                    }
-                },
+                Ok(result) => {
+                    encode_result(transport, &request_id, result, |e| {
+                        report(McpEvent::PromptsListEncodeFailed { error: e })
+                    })
+                    .await
+                }
                 Err(e) => {
                     report(McpEvent::PromptsListFailed { error: &e });
                     write_error(transport, &request_id, e.error_code(), e.message()).await;
@@ -325,13 +342,12 @@ async fn process_request(
             match serde_json::from_value::<PromptsGetParams>(request.params.unwrap_or(Value::Null))
             {
                 Ok(params) => match server.handle_prompts_get(params).await {
-                    Ok(result) => match serde_json::to_value(result) {
-                        Ok(v) => Some(v),
-                        Err(e) => {
-                            report(McpEvent::PromptGetEncodeFailed { error: &e });
-                            None
-                        }
-                    },
+                    Ok(result) => {
+                        encode_result(transport, &request_id, result, |e| {
+                            report(McpEvent::PromptGetEncodeFailed { error: e })
+                        })
+                        .await
+                    }
                     Err(e) => {
                         report(McpEvent::PromptGetFailed { error: &e });
                         write_error(transport, &request_id, e.error_code(), e.message()).await;
