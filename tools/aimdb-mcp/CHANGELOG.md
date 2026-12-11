@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The MCP server sends only the response to an `initialize` request. The client sends `notifications/initialized` after receiving that response (#586).
 
+- A response that fails to encode is answered with a JSON-RPC Internal error (`-32603`) for that request `id`, instead of no reply that left the client waiting until it timed out (#603).
+- The `Initialized` event is reported only after the `initialize` response has been written, so a failed write no longer logs a finished handshake (#603).
+
 - **A silent instance no longer hangs a tool (#474).** Each request on the
   persistent client times out after 5 s, releasing the client for the next
   call. The timeout reaches the agent as a tool error (`isError: true`, text
