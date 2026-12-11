@@ -197,8 +197,6 @@ async fn process_request(
                             report(McpEvent::InitializeResultEncodeFailed { error: e })
                         })
                         .await
-                        // Still reported before the write; the next commit moves it.
-                        .inspect(|_| report(McpEvent::Initialized))
                     }
                     Err(e) => {
                         report(McpEvent::InitializeFailed { error: &e });
@@ -388,6 +386,10 @@ async fn process_request(
                 if let Err(e) = transport.write_line(&response_line).await {
                     report(McpEvent::ResponseWriteFailed { error: &e });
                     return Err(e.into());
+                }
+                // Only now has the client been sent the result of the handshake.
+                if method == "initialize" {
+                    report(McpEvent::Initialized);
                 }
             }
             Err(e) => {
