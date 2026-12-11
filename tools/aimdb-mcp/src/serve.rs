@@ -436,6 +436,8 @@ mod event_tests {
             Arc::new(move |event: &McpEvent<'_>| {
                 seen.lock().unwrap().push(match event {
                     McpEvent::Ready => "ready",
+                    McpEvent::InitializeStarted => "initialize",
+                    McpEvent::Initialized => "initialized",
                     McpEvent::EndOfInput => "eof",
                     McpEvent::Stopped => "stopped",
                     McpEvent::RequestParseFailed { .. } => "parse",
@@ -504,6 +506,59 @@ mod event_tests {
         assert_eq!(io.output[0]["id"], 1);
         assert_eq!(io.output[0]["jsonrpc"], "2.0");
         assert!(io.output[0]["result"].is_object());
+    }
+
+    const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#;
+
+    #[tokio::test]
+    async fn initialized_is_reported_once_the_response_is_written() {
+        let mut io = FakeTransport {
+            input: VecDeque::from([Ok(Some(INITIALIZE.into()))]),
+            ..Default::default()
+        };
+        let (observer, seen) = collector();
+        crate::events::capture::future(observer, run_server(&McpServer::new(), &mut io)).await;
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["ready", "initialize", "initialized", "eof", "stopped"]
+        );
+        assert_eq!(io.output.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn initialized_is_not_reported_when_the_response_write_fails() {
+        let mut io = FakeTransport {
+            input: VecDeque::from([Ok(Some(INITIALIZE.into()))]),
+            fail_write: true,
+            ..Default::default()
+        };
+        let (observer, seen) = collector();
+        crate::events::capture::future(observer, run_server(&McpServer::new(), &mut io)).await;
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["ready", "initialize", "write", "processing", "stopped"]
+        );
+    }
+
+    #[tokio::test]
+    async fn encode_failure_is_answered_with_an_internal_error() {
+        struct Unencodable;
+        impl serde::Serialize for Unencodable {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("cannot encode"))
+            }
+        }
+        let mut io = FakeTransport::default();
+        let mut failed = false;
+        let value = encode_result(&mut io, &serde_json::json!(7), Unencodable, |_| {
+            failed = true
+        })
+        .await;
+        assert!(value.is_none());
+        assert!(failed, "the encode failure must still be reported");
+        assert_eq!(io.output.len(), 1, "unexpected output: {:?}", io.output);
+        assert_eq!(io.output[0]["id"], 7);
+        assert_eq!(io.output[0]["error"]["code"], -32603);
     }
 
     #[tokio::test]
