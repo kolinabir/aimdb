@@ -113,6 +113,21 @@ async fn run_server(server: &McpServer, transport: &mut impl RequestTransport) {
     report(McpEvent::Stopped);
 }
 
+/// Write a JSON-RPC error response for `id`. A failed write is ignored here, as
+/// before: the read loop notices a broken transport on its next read.
+async fn write_error(
+    transport: &mut impl RequestTransport,
+    id: &Value,
+    code: i32,
+    message: String,
+) {
+    let error_response =
+        JsonRpcErrorResponse::new(id.clone(), JsonRpcError::new(code, message, None));
+    if let Ok(response_line) = serde_json::to_string(&error_response) {
+        let _ = transport.write_line(&response_line).await;
+    }
+}
+
 /// Process a single JSON-RPC request
 async fn process_request(
     server: &McpServer,
@@ -126,13 +141,7 @@ async fn process_request(
         Ok(req) => req,
         Err(e) => {
             report(McpEvent::RequestParseFailed { error: &e });
-            let error_response = JsonRpcErrorResponse::new(
-                Value::Null,
-                JsonRpcError::new(-32700, "Parse error".to_string(), None),
-            );
-            if let Ok(response_line) = serde_json::to_string(&error_response) {
-                let _ = transport.write_line(&response_line).await;
-            }
+            write_error(transport, &Value::Null, -32700, "Parse error".to_string()).await;
             return Ok(());
         }
     };
@@ -171,25 +180,19 @@ async fn process_request(
                     },
                     Err(e) => {
                         report(McpEvent::InitializeFailed { error: &e });
-                        let error_response = JsonRpcErrorResponse::new(
-                            request_id.clone(),
-                            JsonRpcError::new(e.error_code(), e.message(), None),
-                        );
-                        if let Ok(response_line) = serde_json::to_string(&error_response) {
-                            let _ = transport.write_line(&response_line).await;
-                        }
+                        write_error(transport, &request_id, e.error_code(), e.message()).await;
                         return Ok(());
                     }
                 },
                 Err(e) => {
                     report(McpEvent::InitializeParamsInvalid { error: &e });
-                    let error_response = JsonRpcErrorResponse::new(
-                        request_id.clone(),
-                        JsonRpcError::new(-32602, format!("Invalid params: {}", e), None),
-                    );
-                    if let Ok(response_line) = serde_json::to_string(&error_response) {
-                        let _ = transport.write_line(&response_line).await;
-                    }
+                    write_error(
+                        transport,
+                        &request_id,
+                        -32602,
+                        format!("Invalid params: {}", e),
+                    )
+                    .await;
                     return Ok(());
                 }
             }
@@ -206,13 +209,7 @@ async fn process_request(
                 },
                 Err(e) => {
                     report(McpEvent::ToolsListFailed { error: &e });
-                    let error_response = JsonRpcErrorResponse::new(
-                        request_id.clone(),
-                        JsonRpcError::new(e.error_code(), e.message(), None),
-                    );
-                    if let Ok(response_line) = serde_json::to_string(&error_response) {
-                        let _ = transport.write_line(&response_line).await;
-                    }
+                    write_error(transport, &request_id, e.error_code(), e.message()).await;
                     return Ok(());
                 }
             }
@@ -230,25 +227,19 @@ async fn process_request(
                     },
                     Err(e) => {
                         report(McpEvent::ToolCallFailed { error: &e });
-                        let error_response = JsonRpcErrorResponse::new(
-                            request_id.clone(),
-                            JsonRpcError::new(e.error_code(), e.message(), None),
-                        );
-                        if let Ok(response_line) = serde_json::to_string(&error_response) {
-                            let _ = transport.write_line(&response_line).await;
-                        }
+                        write_error(transport, &request_id, e.error_code(), e.message()).await;
                         return Ok(());
                     }
                 },
                 Err(e) => {
                     report(McpEvent::ToolCallParamsInvalid { error: &e });
-                    let error_response = JsonRpcErrorResponse::new(
-                        request_id.clone(),
-                        JsonRpcError::new(-32602, format!("Invalid params: {}", e), None),
-                    );
-                    if let Ok(response_line) = serde_json::to_string(&error_response) {
-                        let _ = transport.write_line(&response_line).await;
-                    }
+                    write_error(
+                        transport,
+                        &request_id,
+                        -32602,
+                        format!("Invalid params: {}", e),
+                    )
+                    .await;
                     return Ok(());
                 }
             }
@@ -265,13 +256,7 @@ async fn process_request(
                 },
                 Err(e) => {
                     report(McpEvent::ResourcesListFailed { error: &e });
-                    let error_response = JsonRpcErrorResponse::new(
-                        request_id.clone(),
-                        JsonRpcError::new(e.error_code(), e.message(), None),
-                    );
-                    if let Ok(response_line) = serde_json::to_string(&error_response) {
-                        let _ = transport.write_line(&response_line).await;
-                    }
+                    write_error(transport, &request_id, e.error_code(), e.message()).await;
                     return Ok(());
                 }
             }
@@ -291,57 +276,31 @@ async fn process_request(
                     },
                     Err(e) => {
                         report(McpEvent::ResourceReadFailed { error: &e });
-                        let error_response = JsonRpcErrorResponse::new(
-                            request_id.clone(),
-                            JsonRpcError::new(e.error_code(), e.message(), None),
-                        );
-                        if let Ok(response_line) = serde_json::to_string(&error_response) {
-                            let _ = transport.write_line(&response_line).await;
-                        }
+                        write_error(transport, &request_id, e.error_code(), e.message()).await;
                         return Ok(());
                     }
                 },
                 Err(e) => {
                     report(McpEvent::ResourceReadParamsInvalid { error: &e });
-                    let error_response = JsonRpcErrorResponse::new(
-                        request_id.clone(),
-                        JsonRpcError::new(-32602, format!("Invalid params: {}", e), None),
-                    );
-                    if let Ok(response_line) = serde_json::to_string(&error_response) {
-                        let _ = transport.write_line(&response_line).await;
-                    }
+                    write_error(
+                        transport,
+                        &request_id,
+                        -32602,
+                        format!("Invalid params: {}", e),
+                    )
+                    .await;
                     return Ok(());
                 }
             }
         }
         "resources/subscribe" => {
             debug!("🔔 resources/subscribe not supported (use drain_record tool instead)");
-            let error_response = JsonRpcErrorResponse::new(
-                request_id.clone(),
-                JsonRpcError::new(
-                    -32601,
-                    "Resource subscriptions are not supported. Use the drain_record tool for batch data access.".to_string(),
-                    None,
-                ),
-            );
-            if let Ok(response_line) = serde_json::to_string(&error_response) {
-                let _ = transport.write_line(&response_line).await;
-            }
+            write_error(transport, &request_id, -32601, "Resource subscriptions are not supported. Use the drain_record tool for batch data access.".to_string()).await;
             return Ok(());
         }
         "resources/unsubscribe" => {
             debug!("🔕 resources/unsubscribe not supported (use drain_record tool instead)");
-            let error_response = JsonRpcErrorResponse::new(
-                request_id.clone(),
-                JsonRpcError::new(
-                    -32601,
-                    "Resource subscriptions are not supported. Use the drain_record tool for batch data access.".to_string(),
-                    None,
-                ),
-            );
-            if let Ok(response_line) = serde_json::to_string(&error_response) {
-                let _ = transport.write_line(&response_line).await;
-            }
+            write_error(transport, &request_id, -32601, "Resource subscriptions are not supported. Use the drain_record tool for batch data access.".to_string()).await;
             return Ok(());
         }
         "prompts/list" => {
@@ -356,13 +315,7 @@ async fn process_request(
                 },
                 Err(e) => {
                     report(McpEvent::PromptsListFailed { error: &e });
-                    let error_response = JsonRpcErrorResponse::new(
-                        request_id.clone(),
-                        JsonRpcError::new(e.error_code(), e.message(), None),
-                    );
-                    if let Ok(response_line) = serde_json::to_string(&error_response) {
-                        let _ = transport.write_line(&response_line).await;
-                    }
+                    write_error(transport, &request_id, e.error_code(), e.message()).await;
                     return Ok(());
                 }
             }
@@ -381,38 +334,32 @@ async fn process_request(
                     },
                     Err(e) => {
                         report(McpEvent::PromptGetFailed { error: &e });
-                        let error_response = JsonRpcErrorResponse::new(
-                            request_id.clone(),
-                            JsonRpcError::new(e.error_code(), e.message(), None),
-                        );
-                        if let Ok(response_line) = serde_json::to_string(&error_response) {
-                            let _ = transport.write_line(&response_line).await;
-                        }
+                        write_error(transport, &request_id, e.error_code(), e.message()).await;
                         return Ok(());
                     }
                 },
                 Err(e) => {
                     report(McpEvent::PromptGetParamsInvalid { error: &e });
-                    let error_response = JsonRpcErrorResponse::new(
-                        request_id.clone(),
-                        JsonRpcError::new(-32602, format!("Invalid params: {}", e), None),
-                    );
-                    if let Ok(response_line) = serde_json::to_string(&error_response) {
-                        let _ = transport.write_line(&response_line).await;
-                    }
+                    write_error(
+                        transport,
+                        &request_id,
+                        -32602,
+                        format!("Invalid params: {}", e),
+                    )
+                    .await;
                     return Ok(());
                 }
             }
         }
         _ => {
             report(McpEvent::UnknownMethod { method: &method });
-            let error_response = JsonRpcErrorResponse::new(
-                request_id.clone(),
-                JsonRpcError::new(-32601, format!("Method not found: {}", method), None),
-            );
-            if let Ok(response_line) = serde_json::to_string(&error_response) {
-                let _ = transport.write_line(&response_line).await;
-            }
+            write_error(
+                transport,
+                &request_id,
+                -32601,
+                format!("Method not found: {}", method),
+            )
+            .await;
             return Ok(());
         }
     };
